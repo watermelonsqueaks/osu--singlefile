@@ -186,6 +186,26 @@ html,body {
     window.loadScript = function(url, callback, aux) {
         const isZipFsLibrary = /(?:^|\/)zip-fs\.js(?:[?#]|$)/i.test(String(url));
 
+        const isZipLibrary = /(?:^|\/)zip\.js(?:[?#]|$)/i.test(String(url));
+
+        if (isZipLibrary && typeof callback === "function") {
+            const originalCallback = callback;
+            callback = function() {
+                // jsloader.js sets a relative worker path inside its callback.
+                // Override it immediately afterward with this page's own origin.
+                const result = originalCallback.apply(this, arguments);
+                if (window.zip) {
+                    window.zip.workerScriptsPath =
+                        new URL("js/lib/", window.location.href).href;
+                    console.info(
+                        "[webosu] ZIP workers set to same-origin path:",
+                        window.zip.workerScriptsPath
+                    );
+                }
+                return result;
+            };
+        }
+
         if (isZipFsLibrary && typeof callback === "function") {
             const originalCallback = callback;
             callback = function() {
