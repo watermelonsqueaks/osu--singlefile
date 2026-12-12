@@ -157,6 +157,87 @@ html,body {
 <script src="js/jsloader.js"></script>
 <script src="js/lib/localforage.min.js"></script>
 </head>
+    
+<script>
+(() => {
+    let queuedBeatmaps = new WeakSet();
+
+    document.addEventListener("click", function(event) {
+        const difficulty = event.target.closest(".difficulty-item");
+        if (!difficulty) return;
+
+        const difficultyBox = difficulty.parentElement;
+        const beatmapBox = difficultyBox && difficultyBox.parentElement;
+
+        if (!beatmapBox || !difficulty.data) return;
+
+        // Let the original launcher handle it if everything is ready.
+        if (
+            window.scriptReady &&
+            window.soundReady &&
+            window.skinReady &&
+            beatmapBox.oszblob
+        ) return;
+
+        // Stop the original handler from silently discarding the click.
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+
+        if (queuedBeatmaps.has(difficulty)) return;
+        queuedBeatmaps.add(difficulty);
+
+        const originalText = difficulty.querySelector(".version");
+        const oldText = originalText ? originalText.textContent : "";
+
+        if (originalText) originalText.textContent = "Preparing game...";
+
+        let attempts = 0;
+        const maxAttempts = 1200;
+
+        const waitForGame = setInterval(() => {
+            attempts++;
+
+            const ready =
+                window.scriptReady &&
+                window.soundReady &&
+                window.skinReady &&
+                beatmapBox.oszblob &&
+                typeof window.launchGame === "function";
+
+            if (ready) {
+                clearInterval(waitForGame);
+                queuedBeatmaps.delete(difficulty);
+
+                if (originalText) originalText.textContent = oldText;
+
+                try {
+                    window.launchGame(
+                        beatmapBox.oszblob,
+                        difficulty.data.id,
+                        difficulty.data.version
+                    );
+                } catch (error) {
+                    console.error("Beatmap launch failed:", error);
+                    alert("Could not launch beatmap: " + error.message);
+                }
+            }
+
+            if (attempts >= maxAttempts) {
+                clearInterval(waitForGame);
+                queuedBeatmaps.delete(difficulty);
+
+                if (originalText) originalText.textContent = oldText;
+
+                alert(
+                    "The game is still waiting for its files to finish loading. " +
+                    "Try clicking the difficulty again."
+                );
+            }
+        }, 100);
+    }, true);
+})();
+</script>
 
 <body>
 
