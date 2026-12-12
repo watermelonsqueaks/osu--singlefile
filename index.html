@@ -309,6 +309,89 @@ window.liked_sid_set_callbacks = window.liked_sid_set_callbacks || [];
 })();
 </script>
 
+
+<!-- Correct the initial Pixi viewport sizing after a match is created. -->
+<script>
+(() => {
+    if (typeof window.launchGame !== "function" ||
+        window.launchGame.__webosuViewportFix) {
+        return;
+    }
+
+    const originalLaunchGame = window.launchGame;
+
+    function refreshGameViewport() {
+        let frames = 0;
+        const maxFrames = 300; // Up to about five seconds.
+
+        function waitForApp() {
+            frames++;
+
+            const app = window.app;
+            if (app && app.renderer && app.view) {
+                // Let the canvas attach to #game-area and receive its final
+                // dimensions before asking Pixi to recalculate its viewport.
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        try {
+                            window.dispatchEvent(new Event("resize"));
+
+                            if (typeof app.renderer.resize === "function") {
+                                app.renderer.resize(
+                                    window.innerWidth,
+                                    window.innerHeight
+                                );
+                            }
+
+                            // A second quick resize pulse mimics the layout
+                            // recalculation that normally clears the initial
+                            // zoom/scale glitch, without changing browser zoom.
+                            setTimeout(() => {
+                                if (window.app !== app || !app.renderer) return;
+
+                                window.dispatchEvent(new Event("resize"));
+
+                                if (typeof app.renderer.resize === "function") {
+                                    app.renderer.resize(
+                                        window.innerWidth,
+                                        window.innerHeight
+                                    );
+                                }
+
+                                console.info(
+                                    "[webosu] Initial game viewport refreshed."
+                                );
+                            }, 70);
+                        } catch (error) {
+                            console.warn(
+                                "[webosu] Viewport refresh was unsuccessful:",
+                                error
+                            );
+                        }
+                    });
+                });
+                return;
+            }
+
+            if (frames < maxFrames) {
+                requestAnimationFrame(waitForApp);
+            }
+        }
+
+        requestAnimationFrame(waitForApp);
+    }
+
+    function wrappedLaunchGame() {
+        const result = originalLaunchGame.apply(this, arguments);
+        refreshGameViewport();
+        return result;
+    }
+
+    wrappedLaunchGame.__webosuViewportFix = true;
+    window.launchGame = wrappedLaunchGame;
+})();
+</script>
+
 <!-- Preserve click-to-launch queue while game resources finish loading. -->
 <script>
 (() => {
