@@ -149,13 +149,18 @@ html,body {
 }
 </style>
 
+<!-- Initialize the favorites callback queue before jsloader can finish loading. -->
+<script>
+    window.liked_sid_set_callbacks = window.liked_sid_set_callbacks || [];
+</script>
+
 <!-- Original webosu scripts -->
-<script src="js/launchgame.js"></script>
-<script src="js/downloader.js"></script>
-<script src="js/addbeatmaplist.js"></script>
-<script src="js/settings.js"></script>
-<script src="js/jsloader.js"></script>
-<script src="js/lib/localforage.min.js"></script>
+<script src="js/launchgame.js" crossorigin="anonymous"></script>
+<script src="js/downloader.js" crossorigin="anonymous"></script>
+<script src="js/addbeatmaplist.js" crossorigin="anonymous"></script>
+<script src="js/settings.js" crossorigin="anonymous"></script>
+<script src="js/jsloader.js" crossorigin="anonymous"></script>
+<script src="js/lib/localforage.min.js" crossorigin="anonymous"></script>
 </head>
     
 <script>
@@ -238,7 +243,10 @@ html,body {
                 };
             }
 
-            return originalLoadScript.call(this, url, callback, aux);
+            const safeAux = Object.assign({}, aux || {}, {
+                crossorigin: "anonymous"
+            });
+            return originalLoadScript.call(this, url, callback, safeAux);
         };
     } else {
         console.error(
