@@ -1,0 +1,514 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="description" content="webosu! - Play osu! in your browser.">
+<meta name="theme-color" content="#171717">
+<title>webosu!</title>
+
+<!-- All original webosu assets are loaded from GitHub -->
+<base href="https://cdn.jsdelivr.net/gh/BlaNKtext/webosu@main/">
+
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="css/picnic.min.css">
+<link rel="stylesheet" href="css/main.css">
+<link rel="stylesheet" href="css/font.css">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300..700&display=swap" rel="stylesheet">
+
+<style>
+html,body {
+    margin:0;
+    min-height:100%;
+    background:#171717;
+}
+
+#boot-screen {
+    position:fixed;
+    inset:0;
+    z-index:999999;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:#090909;
+    color:white;
+    font-family:Arial,sans-serif;
+    transition:opacity .4s ease;
+}
+
+.boot-card {
+    width:min(400px,85vw);
+    padding:30px;
+    text-align:center;
+    border:1px solid #383838;
+    border-radius:14px;
+    background:#151515;
+    box-shadow:0 0 35px #000;
+}
+
+.boot-logo {
+    font-size:38px;
+    font-weight:900;
+    letter-spacing:-2px;
+    margin-bottom:12px;
+    color:#f5a;
+    text-shadow:0 0 12px #f5a;
+}
+
+.boot-status {
+    font-size:13px;
+    color:#bbb;
+    margin:12px 0 18px;
+}
+
+.boot-track {
+    height:5px;
+    border-radius:10px;
+    background:#333;
+    overflow:hidden;
+}
+
+.boot-progress {
+    width:35%;
+    height:100%;
+    background:#f5a;
+    border-radius:10px;
+    animation:bootmove 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes bootmove {
+    from {transform:translateX(-20%)}
+    to {transform:translateX(210%)}
+}
+
+#boot-error {
+    display:none;
+    margin-top:15px;
+    padding:10px;
+    border:1px solid #733;
+    border-radius:7px;
+    background:#251010;
+    color:#ff9999;
+    font-size:12px;
+    text-align:left;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+}
+
+#boot-retry {
+    display:none;
+    margin-top:12px;
+    padding:9px 16px;
+    border:0;
+    border-radius:6px;
+    background:#e58;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+#game-area {
+    width:100%;
+    height:100%;
+}
+
+#main-nav {
+    position:relative;
+    z-index:10;
+}
+
+#main-page {
+    min-height:100vh;
+}
+
+#boot-screen.hidden {
+    opacity:0;
+    pointer-events:none;
+}
+
+#runtime-error {
+    display:none;
+    position:fixed;
+    z-index:999998;
+    bottom:12px;
+    left:12px;
+    right:12px;
+    max-width:700px;
+    margin:auto;
+    padding:12px;
+    background:#241010;
+    border:1px solid #a44;
+    border-radius:8px;
+    color:#ffbaba;
+    font:12px/1.5 monospace;
+    overflow-wrap:anywhere;
+}
+</style>
+
+<!-- Original webosu scripts -->
+<script src="js/launchgame.js"></script>
+<script src="js/downloader.js"></script>
+<script src="js/addbeatmaplist.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/jsloader.js"></script>
+<script src="js/lib/localforage.min.js"></script>
+</head>
+
+<body>
+
+<!-- Loading screen -->
+<div id="boot-screen">
+    <div class="boot-card">
+        <div class="boot-logo">webosu!</div>
+        <div class="boot-status" id="boot-status">
+            Preparing webosu...
+        </div>
+        <div class="boot-track">
+            <div class="boot-progress"></div>
+        </div>
+        <div id="boot-error"></div>
+        <button id="boot-retry" onclick="location.reload()">Reload</button>
+    </div>
+</div>
+
+<div id="runtime-error"></div>
+
+<!-- Game area -->
+<div class="game-area" id="game-area" hidden></div>
+
+<!-- Pause menu -->
+<div class="pause-menu" id="pause-menu" hidden>
+    <div class="paused-title">Paused</div>
+    <div class="button-list">
+        <div class="pausebutton continue" id="pausebtn-continue">
+            <div class="inner">Continue</div>
+        </div>
+        <div class="pausebutton retry" id="pausebtn-retry">
+            <div class="inner">Retry</div>
+        </div>
+        <div class="pausebutton quit" id="pausebtn-quit">
+            <div class="inner">Quit</div>
+        </div>
+    </div>
+</div>
+
+<!-- Navigation -->
+<nav id="main-nav">
+    <div class="nav-link">
+        <a href="https://webosu.online/" class="brand">webosu!</a>
+        <a href="https://webosu.online/new.html" class="pseudo button">New</a>
+        <a href="https://webosu.online/hot.html" class="pseudo button">Popular</a>
+        <a href="https://webosu.online/browse.html" class="pseudo button">Browse</a>
+    </div>
+
+    <div class="nav-search">
+        <form action="https://webosu.online/search.html">
+            <container id="searchbar" class="searchbar">
+                <input type="text" name="q"
+                    placeholder="Search for beatmap or enter a Set ID">
+            </container>
+        </form>
+    </div>
+
+    <div class="nav-tool">
+        <a href="https://webosu.online/liked.html" class="pseudo button">Favorites</a>
+        <a href="https://webosu.online/settings.html" class="pseudo button">Settings</a>
+        <input type="text" id="userreg" placeholder="Type your name">
+    </div>
+</nav>
+
+<!-- Homepage -->
+<div class="main-page" id="main-page">
+    <div class="main-content">
+
+        <div class="announcement">
+            To save your username, type it in the top right and press Enter!
+            Join the <a href="https://discord.gg/v7wBtSdYzx">Discord</a>
+            and share your scores!
+        </div>
+
+        <div class="announcement">
+            Welcome to webosu! Enjoy a huge collection of beatmaps
+            playable directly in your browser.
+        </div>
+
+        <br>
+
+        <div class="index-area">
+            <h2>Popular beatmaps</h2>
+            <a href="https://webosu.online/hot.html" class="more">
+                See more Popular Beatmaps
+            </a>
+            <hr>
+            <div class="beatmap-list" id="beatmap-list-hot"></div>
+        </div>
+
+        <div class="index-area">
+            <h2>Recently Played</h2>
+            <a href="https://webosu.online/history.html" class="more">
+                See your play history
+            </a>
+            <hr>
+            <div class="beatmap-list" id="beatmap-list-history"></div>
+        </div>
+
+        <div class="index-area">
+            <h2>Favorited Beatmaps</h2>
+            <a href="https://webosu.online/liked.html" class="more">
+                See all favorited Beatmaps
+            </a>
+            <hr>
+            <div class="beatmap-list" id="beatmap-list-liked"></div>
+        </div>
+
+        <div class="index-area">
+            <h2>Latest Beatmaps</h2>
+            <a href="https://webosu.online/new.html" class="more">
+                See all latest Beatmaps
+            </a>
+            <hr>
+            <div class="beatmap-list" id="beatmap-list-new"></div>
+        </div>
+
+        <div class="index-area">
+            <a onclick="genRandomList()" class="more" style="cursor:pointer">
+                Get new random Beatmaps
+            </a>
+            <h2>Random Beatmaps</h2>
+            <hr>
+            <div class="beatmap-list" id="beatmap-list-random"></div>
+        </div>
+
+        <!-- Loading information -->
+        <div class="statuslines" id="statuslines">
+            <div class="progress" id="script-progress">
+                Scripts
+                <div class="lds-dual-ring"></div>
+            </div>
+            <div class="progress" id="skin-progress">
+                Skin
+                <div class="lds-dual-ring"></div>
+            </div>
+            <div class="progress" id="sound-progress">
+                Hitsounds
+                <div class="lds-dual-ring"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+        <div class="footer-infos">
+            <span class="footer-info">
+                Join the <a href="https://discord.gg/v7wBtSdYzx">Discord server</a>!
+            </span>
+            <span class="footer-info">
+                Beatmap Mirror <a href="https://catboy.best/">Mino</a>
+            </span>
+            <span class="footer-info">
+                Source code <a href="https://github.com/BlaNKtext/webosu">GitHub</a>
+            </span>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    const boot = document.getElementById('boot-screen');
+    const bootStatus = document.getElementById('boot-status');
+    const bootError = document.getElementById('boot-error');
+    const retryButton = document.getElementById('boot-retry');
+
+    const errors = [];
+    let pageLoaded = false;
+
+    function hideBoot() {
+        if (pageLoaded) return;
+        pageLoaded = true;
+
+        bootStatus.textContent = 'webosu is ready!';
+        setTimeout(() => {
+            boot.classList.add('hidden');
+            setTimeout(() => boot.remove(), 500);
+        }, 450);
+    }
+
+    function showError(message) {
+        errors.push(String(message));
+
+        document.getElementById('runtime-error').style.display = 'block';
+        document.getElementById('runtime-error').textContent =
+            'webosu error: ' + String(message);
+    }
+
+    window.addEventListener('error', event => {
+        if (event.target && (event.target.src || event.target.href)) {
+            showError('Could not load resource: ' +
+                (event.target.src || event.target.href));
+        } else {
+            showError(event.message || 'Unknown JavaScript error');
+        }
+    }, true);
+
+    window.addEventListener('unhandledrejection', event => {
+        const reason = event.reason;
+        showError(reason && (reason.stack || reason.message) || reason);
+    });
+
+    window.addEventListener('load', () => {
+        bootStatus.textContent = 'Loading beatmaps and game resources...';
+        setTimeout(hideBoot, 900);
+    });
+
+    setTimeout(() => {
+        if (!pageLoaded) {
+            bootStatus.textContent =
+                'Still loading... Some resources may take longer.';
+        }
+    }, 12000);
+
+    setTimeout(() => {
+        if (!pageLoaded) {
+            bootError.style.display = 'block';
+            bootError.textContent =
+                'The page is taking longer than expected to load. ' +
+                'Check your connection or whether the CDN is blocked.';
+            retryButton.style.display = 'inline-block';
+        }
+    }, 35000);
+
+    // Save and restore username.
+    const input = document.getElementById('userreg');
+
+    try {
+        const saved = localStorage.getItem('username');
+        if (saved) input.value = saved;
+    } catch (e) {
+        showError('Local storage unavailable: ' + e.message);
+    }
+
+    function saveUser() {
+        const player = input.value.trim();
+
+        try {
+            localStorage.setItem('username', player);
+            document.cookie = 'username=' + encodeURIComponent(player) +
+                '; path=/; max-age=31536000; SameSite=Lax';
+        } catch (e) {
+            showError('Could not save username: ' + e.message);
+        }
+    }
+
+    input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            saveUser();
+            input.blur();
+        }
+    });
+
+    window.saveUser = saveUser;
+
+    // Recently played.
+    if (window.localforage) {
+        const historyList =
+            document.getElementById('beatmap-list-history');
+
+        localforage.getItem('playhistory1000', (err, item) => {
+            if (err) {
+                historyList.innerText =
+                    'Failed to load your recently played beatmaps.';
+                return;
+            }
+
+            if (item && item.length) {
+                item = item.reverse();
+
+                let sid = [];
+                for (let i = 0; i < item.length; i++) {
+                    if (item[i].sid) sid.push(item[i].sid);
+                }
+
+                sid = [...new Set(sid)];
+                sid.length = Math.min(sid.length, 6);
+
+                addBeatmapSids(sid, historyList);
+            } else {
+                historyList.innerText =
+                    "You haven't played any beatmaps yet!";
+            }
+        });
+    }
+
+    // Latest beatmaps.
+    addBeatmapList(
+        'https://catboy.best/api/v2/search?q=&limit=6&status=4&mode=0',
+        document.getElementById('beatmap-list-new'),
+        t => (t.modes & 1) !== 0,
+        6
+    );
+
+    // Random beatmaps.
+    window.genRandomList = function() {
+        const list = document.getElementById('beatmap-list-random');
+        list.innerHTML = '';
+
+        const randquery = Math.random()
+            .toString(36)
+            .replace(/[^a-p]+/g, '')
+            .substr(1, 5);
+
+        addBeatmapList(
+            'https://catboy.best/api/v2/search?q=' + randquery +
+            '&limit=6&offset=20&status=3&status=4&status=1&status=-2&mode=0',
+            list,
+            t => {
+                while (list.firstChild) {
+                    list.removeChild(list.firstChild);
+                }
+                return (t.modes & 1) !== 0;
+            },
+            6
+        );
+    };
+
+    genRandomList();
+
+    // Popular beatmaps.
+    addBeatmapList(
+        'https://catboy.best/api/v2/search?q=&limit=6&offset=20&status=3&mode=0',
+        document.getElementById('beatmap-list-hot')
+    );
+
+    // Favorites.
+    if (window.localforage) {
+        localforage.getItem('likedsidset', (err, val) => {
+            const likedList =
+                document.getElementById('beatmap-list-liked');
+
+            if (err) {
+                likedList.innerText = 'Failed to load favorites.';
+                return;
+            }
+
+            if (val && val.size) {
+                let list = Array.from(val);
+                list.length = Math.min(list.length, 6);
+                addBeatmapSids(list, likedList);
+            } else {
+                likedList.innerText =
+                    "You haven't favorited any beatmaps yet!";
+            }
+        });
+    } else {
+        showError('LocalForage is not supported by this browser.');
+    }
+})();
+</script>
+
+</body>
+</html>
