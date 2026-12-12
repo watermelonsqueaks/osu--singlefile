@@ -165,108 +165,98 @@ html,body {
     
 <script>
 /*
- * ZIP.js compatibility fix for the original webosu ZIP.js build.
+ * ZIP.js no-worker compatibility.
  *
- * The repository's js/lib/zip.js explicitly supports zip.useWebWorkers.
- * Its default is true, which makes it create z-worker.js from the CDN
- * origin. This page is hosted on a different origin, so Firefox blocks it.
- *
- * Intercept the original delayed loader so the setting is changed as soon
- * as zip.js has loaded, and BEFORE jsloader.js loads zip-fs.js / initializes
- * the gameplay dependencies. This keeps ZIP extraction on the main thread
- * and avoids the cross-origin worker request entirely.
+ * This legacy ZIP.js build only exposes the Inflater/Deflater codecs inside
+ * its Web Worker scripts by default. When workers are disabled, inflate()
+ * directly constructs zip.Inflater, so load the codec scripts on the page
+ * before allowing jsloader.js to continue to zip-fs.js.
  */
 (() => {
     const originalLoadScript = window.loadScript;
 
-    if (typeof originalLoadScript === "function") {
-        window.loadScript = function(url, callback, aux) {
-            const isZipLibrary = /(?:^|\/)zip\.js(?:[?#]|$)/i.test(String(url));
-
-            if (isZipLibrary && typeof callback === "function") {
-                const originalCallback = callback;
-
-                callback = function() {
-                    if (window.zip) {
-                        window.zip.useWebWorkers = false;
-                        console.info(
-                            "[webosu] ZIP.js Web Workers disabled to avoid cross-origin worker blocking."
-                        );
-                    } else {
-                        console.error(
-                            "[webosu] zip.js loaded but window.zip was not found; ZIP worker fix could not be applied."
-                        );
-                    }
-
-                    return originalCallback.apply(this, arguments);
-                };
-            }
-
-            const isZipFsLibrary = /(?:^|\/)zip-fs\.js(?:[?#]|$)/i.test(String(url));
-            if (isZipFsLibrary && typeof callback === "function") {
-                const originalCallback = callback;
-
-                callback = function() {
-                    const proto = window.zip &&
-                        window.zip.fs &&
-                        window.zip.fs.ZipDirectoryEntry &&
-                        window.zip.fs.ZipDirectoryEntry.prototype;
-
-                    if (proto && typeof proto.importBlob === "function" && !proto.__webosuErrorHooked) {
-                        const originalImportBlob = proto.importBlob;
-
-                        proto.importBlob = function(blob, onend, onerror) {
-                            const reportZipError = function(error) {
-                                console.error("[webosu] Beatmap ZIP extraction failed:", error);
-                                const detail = error && (error.message || error.stack)
-                                    ? (error.message || error.stack)
-                                    : String(error || "Unknown ZIP extraction error");
-
-                                const panel = document.getElementById("runtime-error");
-                                if (panel) {
-                                    panel.style.display = "block";
-                                    panel.textContent = "Beatmap ZIP extraction failed: " + detail;
-                                }
-
-                                if (typeof onerror === "function") {
-                                    onerror(error);
-                                }
-                            };
-
-                            return originalImportBlob.call(this, blob, onend, reportZipError);
-                        };
-
-                        proto.__webosuErrorHooked = true;
-                    }
-
-                    return originalCallback.apply(this, arguments);
-                };
-            }
-
-            const safeAux = Object.assign({}, aux || {}, {
-                crossorigin: "anonymous"
-            });
-            return originalLoadScript.call(this, url, callback, safeAux);
-        };
-    } else {
-        console.error(
-            "[webosu] Could not hook the delayed script loader; ZIP worker fix was not installed."
-        );
+    if (typeof originalLoadScript !== "function") {
+        console.error("[webosu] Delayed script loader was not available.");
+        return;
     }
 
-    // Defensive fallback in case another script replaces loadScript later.
-    let checks = 0;
-    const zipCheck = window.setInterval(() => {
-        checks++;
+    window.loadScript = function(url, callback, aux) {
+        const isZipLibrary = /(?:^|\/)zip\.js(?:[?#]|$)/i.test(String(url));
+        const isZipFsLibrary = /(?:^|\/)zip-fs\.js(?:[?#]|$)/i.test(String(url));
 
-        if (window.zip) {
-            window.zip.useWebWorkers = false;
-            window.clearInterval(zipCheck);
-            console.info("[webosu] ZIP.js worker fallback applied.");
-        } else if (checks >= 1200) {
-            window.clearInterval(zipCheck);
+        if (isZipLibrary && typeof callback === "function") {
+            const originalCallback = callback;
+
+            callback = function() {
+                const loadCodec = (name, done) => {
+                    originalLoadScript.call(window, "js/lib/" + name, done, {
+                        crossorigin: "anonymous"
+                    });
+                };
+
+                loadCodec("inflate.js", () => {
+                    loadCodec("deflate.js", () => {
+                        const zip = window.zip;
+                        if (!zip || typeof zip.Inflater !== "function") {
+                            console.error(
+                                "[webosu] inflate.js loaded but zip.Inflater is missing; " +
+                                "cannot safely disable ZIP workers."
+                            );
+                            // Keep the default worker mode rather than triggering
+                            // the "Inflater is not a constructor" failure.
+                            originalCallback.apply(this, arguments);
+                            return;
+                        }
+
+                        zip.useWebWorkers = false;
+                        console.info(
+                            "[webosu] ZIP codecs loaded on the page; Web Workers disabled."
+                        );
+                        originalCallback.apply(this, arguments);
+                    });
+                });
+            };
         }
-    }, 25);
+
+        if (isZipFsLibrary && typeof callback === "function") {
+            const originalCallback = callback;
+            callback = function() {
+                const proto = window.zip &&
+                    window.zip.fs &&
+                    window.zip.fs.ZipDirectoryEntry &&
+                    window.zip.fs.ZipDirectoryEntry.prototype;
+
+                if (proto && typeof proto.importBlob === "function" &&
+                    !proto.__webosuErrorHooked) {
+                    const originalImportBlob = proto.importBlob;
+                    proto.importBlob = function(blob, onend, onerror) {
+                        const reportZipError = function(error) {
+                            console.error("[webosu] Beatmap ZIP extraction failed:", error);
+                            const detail = error && (error.message || error.stack)
+                                ? (error.message || error.stack)
+                                : String(error || "Unknown ZIP extraction error");
+                            const panel = document.getElementById("runtime-error");
+                            if (panel) {
+                                panel.style.display = "block";
+                                panel.textContent =
+                                    "Beatmap ZIP extraction failed: " + detail;
+                            }
+                            if (typeof onerror === "function") onerror(error);
+                        };
+                        return originalImportBlob.call(this, blob, onend, reportZipError);
+                    };
+                    proto.__webosuErrorHooked = true;
+                }
+
+                return originalCallback.apply(this, arguments);
+            };
+        }
+
+        const safeAux = Object.assign({}, aux || {}, {
+            crossorigin: "anonymous"
+        });
+        return originalLoadScript.call(this, url, callback, safeAux);
+    };
 })();
 </script>
 
