@@ -159,6 +159,110 @@ html,body {
 </head>
     
 <script>
+/*
+ * ZIP.js compatibility fix for the original webosu ZIP.js build.
+ *
+ * The repository's js/lib/zip.js explicitly supports zip.useWebWorkers.
+ * Its default is true, which makes it create z-worker.js from the CDN
+ * origin. This page is hosted on a different origin, so Firefox blocks it.
+ *
+ * Intercept the original delayed loader so the setting is changed as soon
+ * as zip.js has loaded, and BEFORE jsloader.js loads zip-fs.js / initializes
+ * the gameplay dependencies. This keeps ZIP extraction on the main thread
+ * and avoids the cross-origin worker request entirely.
+ */
+(() => {
+    const originalLoadScript = window.loadScript;
+
+    if (typeof originalLoadScript === "function") {
+        window.loadScript = function(url, callback, aux) {
+            const isZipLibrary = /(?:^|\/)zip\.js(?:[?#]|$)/i.test(String(url));
+
+            if (isZipLibrary && typeof callback === "function") {
+                const originalCallback = callback;
+
+                callback = function() {
+                    if (window.zip) {
+                        window.zip.useWebWorkers = false;
+                        console.info(
+                            "[webosu] ZIP.js Web Workers disabled to avoid cross-origin worker blocking."
+                        );
+                    } else {
+                        console.error(
+                            "[webosu] zip.js loaded but window.zip was not found; ZIP worker fix could not be applied."
+                        );
+                    }
+
+                    return originalCallback.apply(this, arguments);
+                };
+            }
+
+            const isZipFsLibrary = /(?:^|\/)zip-fs\.js(?:[?#]|$)/i.test(String(url));
+            if (isZipFsLibrary && typeof callback === "function") {
+                const originalCallback = callback;
+
+                callback = function() {
+                    const proto = window.zip &&
+                        window.zip.fs &&
+                        window.zip.fs.ZipDirectoryEntry &&
+                        window.zip.fs.ZipDirectoryEntry.prototype;
+
+                    if (proto && typeof proto.importBlob === "function" && !proto.__webosuErrorHooked) {
+                        const originalImportBlob = proto.importBlob;
+
+                        proto.importBlob = function(blob, onend, onerror) {
+                            const reportZipError = function(error) {
+                                console.error("[webosu] Beatmap ZIP extraction failed:", error);
+                                const detail = error && (error.message || error.stack)
+                                    ? (error.message || error.stack)
+                                    : String(error || "Unknown ZIP extraction error");
+
+                                const panel = document.getElementById("runtime-error");
+                                if (panel) {
+                                    panel.style.display = "block";
+                                    panel.textContent = "Beatmap ZIP extraction failed: " + detail;
+                                }
+
+                                if (typeof onerror === "function") {
+                                    onerror(error);
+                                }
+                            };
+
+                            return originalImportBlob.call(this, blob, onend, reportZipError);
+                        };
+
+                        proto.__webosuErrorHooked = true;
+                    }
+
+                    return originalCallback.apply(this, arguments);
+                };
+            }
+
+            return originalLoadScript.call(this, url, callback, aux);
+        };
+    } else {
+        console.error(
+            "[webosu] Could not hook the delayed script loader; ZIP worker fix was not installed."
+        );
+    }
+
+    // Defensive fallback in case another script replaces loadScript later.
+    let checks = 0;
+    const zipCheck = window.setInterval(() => {
+        checks++;
+
+        if (window.zip) {
+            window.zip.useWebWorkers = false;
+            window.clearInterval(zipCheck);
+            console.info("[webosu] ZIP.js worker fallback applied.");
+        } else if (checks >= 1200) {
+            window.clearInterval(zipCheck);
+        }
+    }, 25);
+})();
+</script>
+
+<script>
 (() => {
     let queuedBeatmaps = new WeakSet();
 
